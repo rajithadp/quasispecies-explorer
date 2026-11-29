@@ -52,3 +52,7 @@ graph_*.txt
 compare_meta.*
 fixed.tsv
 graph_*
+kemp/
+kemp_reads/
+kemp_*
+SRR*

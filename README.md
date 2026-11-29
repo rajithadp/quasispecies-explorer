@@ -21,7 +21,7 @@ It goes beyond a consensus sequence: it maps reads, calls low-frequency variants
 | ARTIC SARS-CoV-2 primers always downloaded. | Trimming is optional: `--primers FILE`, or `--artic-v3` for SARS-CoV-2. |
 | CliqueSNV can fail and still exit normally (it prints a stack trace, writes a placeholder haplotype with frequency 1.0 and records `Runtime error` only in its JSON), so a failed run looked like a one-haplotype result. | The JSON is read; any error means the placeholder is **not used**, the reason is printed and stored in `run_info.json`, and CliqueSNV runs with `-log`. |
 | Only haplotype FASTA could be explored. | **Site-level mode**: upload the iVar variants table (`.tsv`) to see per-site minor-allele frequencies, the frequency spectrum and a π estimate when linked haplotypes are not available. |
-| No tests. | 203 tests. |
+| No tests. | 233 tests. |
 
 ## Pipeline
 
@@ -126,6 +126,26 @@ python fixed_differences.py --variants samples/*.variants.tsv --ref MN908947.3.f
 ```
 
 Lists every fixed difference from the reference (alternative allele >= 50% at depth >= 100) with its gene and amino-acid change, the samples that carry it, the groups of samples with identical sets, and the number of changes that differ between each pair of samples. Use it to see whether samples belong to the same lineage before reading anything into differences in diversity. A sample that does not carry a change has no such variant in its iVar table; that is the reference allele, but it can also be a position the sample covered poorly.
+
+### Following variants over time in one patient
+
+```bash
+python track_variants.py --variants kemp/*.variants.tsv --metadata kemp_runs.tsv \
+    --ref MN908947.3.fasta --gff MN908947.3.gff3 --min-range 0.3 --out kemp_traj
+```
+
+Orders the samples by collection date (the `collection_date` column of the metadata, matched on `run_accession`; change with `--date-column` / `--id-column`) and follows every single-base variant across them. It prints the variants whose frequency changes by at least `--min-range` (default 30 percentage points), with gene and amino-acid change, the first, last and peak day, and a flag for G>T / C>A changes. Insertions and deletions with the same range are listed separately, without annotation, and are not drawn. It writes `<out>.tsv` (frequency of every variant in every sample, in date order), `<out>_dynamic.tsv` and `<out>.png` (frequency against day for up to 12 variants). "Not called" means below the frequency threshold or poorly covered; iVar lists only variants, so the two cannot be told apart, and the plot draws not-called samples as open markers at 0.
+
+### Groups of variants that move together across samples
+
+```bash
+python variant_groups.py --variants kemp/*.variants.tsv --metadata kemp_runs.tsv \
+    --ref MN908947.3.fasta --gff MN908947.3.gff3 --out kemp_groups
+```
+
+Variants (single-base changes and insertions/deletions) whose frequency varies by at least `--min-range` (default 30 points) are grouped by the correlation of their frequency profiles across samples. Complete linkage: every pair inside a group correlates at `--min-corr` (default 0.95) or more, so a chain of loosely related variants is not merged. Each group is a candidate haplotype. It prints the members with their gene and amino-acid change, the mean frequency of each group per sample, and writes `<out>_groups.tsv`, `<out>_profiles.tsv` and `<out>.png`. The grouping does not use the dates; they only set the display order.
+
+This is correlation across samples, not linkage seen on reads. It reaches variants thousands of bases apart, which read pairs cannot, but it needs samples in which the proportions differ, and two haplotypes whose frequencies happen to move together look like one group. A variant that is not called counts as 0, with one exception: a sample where the variant is listed at a depth below `--min-depth` (for example an amplicon that dropped out) is left out of the comparison for that variant, because the value there is unknown, not absent. Two variants are compared on the samples they share, and need at least `--min-overlap` of them (default 5). A position with no variant listed and poor coverage still counts as 0, because iVar tables do not say which. Use `linkage_check.py` to confirm groups with nearby sites on reads.
 
 The command line summary also works without the dashboard:
 
