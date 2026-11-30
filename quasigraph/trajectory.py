@@ -15,6 +15,7 @@ also includes real mutations (see compare.py).
 """
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from .annotation import Annotator
@@ -71,17 +72,21 @@ def shallow_mask(tables: dict, matrix: pd.DataFrame, order: list, min_freq: floa
 
 
 def summarize_trajectories(matrix: pd.DataFrame, info: pd.DataFrame, annotator: Annotator | None = None,
-                           min_range: float = 0.3) -> pd.DataFrame:
-    """One row per variant whose range is at least min_range, ordered by first day seen, then position."""
+                           min_range: float = 0.3, shallow: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per variant whose range is at least min_range, ordered by first day seen, then position.
+
+    `shallow` (from shallow_mask) marks samples where the variant is listed but too shallow to trust. Those are unknown,
+    not absent: they do not count as 0% when the range is worked out."""
     days = dict(zip(info["sample"], info["day"]))
     samples = list(info["sample"])
     rows = []
-    for row in matrix.to_dict("records"):
+    for i, row in enumerate(matrix.to_dict("records")):
         freqs = pd.Series({s: row[s] for s in samples}, dtype=float)
         called = freqs.dropna()
         if called.empty:
             continue
-        lowest = 0.0 if len(called) < len(freqs) else float(called.min())
+        n_unknown = 0 if shallow is None else int(shallow.iloc[i][samples].astype(bool).sum())
+        lowest = 0.0 if len(called) + n_unknown < len(freqs) else float(called.min())
         rng = float(called.max()) - lowest
         if rng < min_range:
             continue
@@ -102,9 +107,11 @@ def summarize_trajectories(matrix: pd.DataFrame, info: pd.DataFrame, annotator: 
     return out.sort_values(["first_day", "position"], kind="stable").reset_index(drop=True)
 
 
-def plot_trajectories(matrix: pd.DataFrame, info: pd.DataFrame, summary: pd.DataFrame, max_lines: int = 12):
+def plot_trajectories(matrix: pd.DataFrame, info: pd.DataFrame, summary: pd.DataFrame, max_lines: int = 12,
+                      shallow: pd.DataFrame | None = None):
     """Frequency against day for the variants in `summary` (the `max_lines` with the largest range).
-    Filled markers: called. Open markers: not called, drawn at 0."""
+    Filled markers: called. Open markers: not called, drawn at 0. Grey crosses at the bottom: listed but too shallow to
+    say (unknown, not drawn as 0, and the line is broken there)."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -115,20 +122,28 @@ def plot_trajectories(matrix: pd.DataFrame, info: pd.DataFrame, summary: pd.Data
     key = matrix.set_index(["position", "ref", "alt"])
     fig, ax = plt.subplots(figsize=(10, 5.2))
     cmap = plt.get_cmap("tab10")
+    where = {(int(p), ref, alt): j for j, (p, ref, alt) in enumerate(zip(matrix["position"], matrix["ref"], matrix["alt"]))}
     for i, r in enumerate(top.itertuples(index=False)):
         y = key.loc[(r.position, r.ref, r.alt), samples].astype(float)
         c = cmap(i % 10)
         label = f"{r.position}{r.ref}>{r.alt}" + (f" {r.short}" if r.short else "") + (" (G>T/C>A)" if r.ox else "")
-        ax.plot(days, (100 * y.fillna(0)).to_numpy(), color=c, lw=1.4, label=label,
-                marker=None, ls="-" if i < 10 else "--")
+        unk = np.zeros(len(samples), dtype=bool)
+        if shallow is not None:
+            unk = shallow.iloc[where[(int(r.position), r.ref, r.alt)]][samples].to_numpy(dtype=bool)
+        line = (100 * y.fillna(0)).to_numpy(dtype=float).copy()
+        line[unk] = np.nan
+        ax.plot(days, line, color=c, lw=1.4, label=label, marker=None, ls="-" if i < 10 else "--")
         called = y.notna().to_numpy()
+        absent = ~called & ~unk
         ax.scatter([d for d, k in zip(days, called) if k], [100 * v for v, k in zip(y, called) if k], color=[c], s=22, zorder=3)
-        ax.scatter([d for d, k in zip(days, called) if not k], [0] * int((~called).sum()), facecolors="none", edgecolors=[c], s=22, zorder=3)
+        ax.scatter([d for d, k in zip(days, absent) if k], [0] * int(absent.sum()), facecolors="none", edgecolors=[c], s=22, zorder=3)
+        if unk.any():
+            ax.scatter([d for d, k in zip(days, unk) if k], [-1.5] * int(unk.sum()), marker="x", color="grey", s=20, zorder=3)
     ax.set_xlabel("days since the first sample")
     ax.set_ylabel("variant frequency (%)")
     ax.set_ylim(-3, 103)
     ax.spines[["top", "right"]].set_visible(False)
     ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False, fontsize=8,
-              title="filled: called; open: not called")
+              title="filled: called; open: not called;\ncross: listed but too shallow")
     fig.tight_layout()
     return fig

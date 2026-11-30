@@ -6,7 +6,7 @@ import pytest
 import track_variants
 from quasigraph import read_ivar_variants
 from quasigraph.annotation import Annotator, Cds
-from quasigraph.trajectory import frequency_matrix, order_samples, plot_trajectories, summarize_trajectories
+from quasigraph.trajectory import frequency_matrix, order_samples, plot_trajectories, shallow_mask, summarize_trajectories
 
 HEADER = "REGION\tPOS\tREF\tALT\tREF_DP\tREF_RV\tREF_QUAL\tALT_DP\tALT_RV\tALT_QUAL\tALT_FREQ\tTOTAL_DP\tPVAL\tPASS\n"
 
@@ -157,3 +157,42 @@ def test_plot_uses_dashed_lines_after_the_tenth():
     ax = plot_trajectories(m, info, summarize_trajectories(m, info, None, 0.0), max_lines=12).axes[0]
     styles = [ln.get_linestyle() for ln in ax.lines]
     assert styles[:10] == ["-"] * 10 and styles[10:] == ["--", "--"]
+
+
+def _shallow_case():
+    # variant 30 is ~100% wherever it is listed, but S2 and S4 list it at depth 50 (< 100): unknown, not absent
+    t = tabs(S1=[(30, "A", "G", 1.0, 500), (60, "C", "T", 0.9, 500)],
+             S2=[(30, "A", "G", 1.0, 50), (60, "C", "T", 0.5, 500)],
+             S3=[(30, "A", "G", 0.99, 500), (60, "C", "T", 0.1, 500)],
+             S4=[(30, "A", "G", 1.0, 50), (60, "C", "T", 0.9, 500)])
+    info = order_samples(t, {"S1": "2020-01-01", "S2": "2020-01-02", "S3": "2020-01-03", "S4": "2020-01-04"})
+    order = list(info["sample"])
+    m = frequency_matrix(t, order)
+    return t, info, order, m, shallow_mask(t, m, order)
+
+
+def test_shallow_samples_are_unknown_not_zero_in_the_summary():
+    t, info, order, m, sh = _shallow_case()
+    without = summarize_trajectories(m, info, None, 0.3)
+    with_mask = summarize_trajectories(m, info, None, 0.3, sh)
+    assert 30 in list(without["position"])                           # the old behaviour: shallow counted as 0%, range 1.0
+    assert list(with_mask["position"]) == [60]                       # 30 only varies 1.0 -> 0.99
+    assert with_mask.iloc[0]["range"] == pytest.approx(0.8)
+
+
+def test_a_variant_really_absent_elsewhere_still_counts_as_zero_with_the_mask():
+    t, info, order, m, sh = _shallow_case()
+    t["S3"] = read_ivar_variants(table((60, "C", "T", 0.1, 500)))   # 30 is not listed at all in S3: absent
+    m = frequency_matrix(t, order)
+    s = summarize_trajectories(m, info, None, 0.3, shallow_mask(t, m, order))
+    assert s.set_index("position").loc[30, "range"] == pytest.approx(1.0)
+
+
+def test_plot_breaks_the_line_at_shallow_samples_and_marks_them():
+    t, info, order, m, sh = _shallow_case()
+    s = summarize_trajectories(m, info, None, 0.0, sh)
+    ax = plot_trajectories(m, info, s, 12, sh).axes[0]
+    line30 = [ln for ln in ax.lines if ln.get_label() == "30A>G"][0]
+    y = list(line30.get_ydata())
+    assert math.isnan(y[1]) and math.isnan(y[3]) and y[0] == 100 and y[2] == pytest.approx(99)
+    assert any(c.get_offsets().shape[0] == 2 and (c.get_offsets()[:, 1] < 0).all() for c in ax.collections)
