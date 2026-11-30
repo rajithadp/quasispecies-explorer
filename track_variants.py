@@ -20,7 +20,7 @@ import pandas as pd
 from quasigraph.compare import run_id_from_path
 from quasigraph.pipeline_utils import read_first_fasta_sequence
 from quasigraph.sites import read_ivar_variants
-from quasigraph.trajectory import frequency_matrix, order_samples, plot_trajectories, summarize_trajectories
+from quasigraph.trajectory import frequency_matrix, order_samples, plot_trajectories, shallow_mask, summarize_trajectories
 
 
 def main(argv=None) -> int:
@@ -64,8 +64,10 @@ def main(argv=None) -> int:
         return 2
     order = list(info["sample"])
     matrix = frequency_matrix(tables, order, args.min_freq, args.min_depth)
-    dyn = summarize_trajectories(matrix, info, ann, args.min_range)
-    ind = summarize_trajectories(frequency_matrix(tables, order, args.min_freq, args.min_depth, indels=True), info, None, args.min_range)
+    shallow = shallow_mask(tables, matrix, order, args.min_freq, args.min_depth)
+    dyn = summarize_trajectories(matrix, info, ann, args.min_range, shallow)
+    imat = frequency_matrix(tables, order, args.min_freq, args.min_depth, indels=True)
+    ind = summarize_trajectories(imat, info, None, args.min_range, shallow_mask(tables, imat, order, args.min_freq, args.min_depth))
 
     print(f"{len(order)} samples, day 0 = {info['date'].iloc[0].date()}, last day {int(info['day'].iloc[-1])}")
     print(info.assign(date=info["date"].dt.date).to_string(index=False))
@@ -81,11 +83,11 @@ def main(argv=None) -> int:
     matrix.to_csv(f"{args.out}.tsv", sep="\t", index=False)
     dyn.drop(columns=["short"]).to_csv(f"{args.out}_dynamic.tsv", sep="\t", index=False)
     if len(dyn):
-        plot_trajectories(matrix, info, dyn, args.max_lines).savefig(f"{args.out}.png", dpi=150)
+        plot_trajectories(matrix, info, dyn, args.max_lines, shallow).savefig(f"{args.out}.png", dpi=150)
         print(f"\nwrote {args.out}.tsv, {args.out}_dynamic.tsv and {args.out}.png")
     else:
         print(f"\nwrote {args.out}.tsv and {args.out}_dynamic.tsv (nothing to draw)")
-    print("'Not called' means below the frequency threshold or poorly covered. G>T / C>A changes (ox) are flagged, not removed.")
+    print("'Not called' means below the frequency threshold or not listed; a variant listed at too low depth is 'too shallow' and counts as unknown, not 0%. G>T / C>A changes (ox) are flagged, not removed.")
     return 0
 
 
