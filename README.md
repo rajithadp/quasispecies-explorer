@@ -4,11 +4,6 @@ A pipeline and interactive dashboard for quantifying and visualising intra-host 
 
 It goes beyond a consensus sequence: it maps reads, calls low-frequency variants, reconstructs linked haplotypes with CliqueSNV, and reports diversity metrics and a variation graph, with the **frequency of every haplotype kept all the way through**.
 
-## 📸 Site-Level Mode & Frequency Spectrum
-
-![Site-level metrics](images/site_level.png)
-![Frequency spectrum](images/frequency_spectrum.png)
-
 ## What changed in v2, and why
 
 | Before | Now |
@@ -21,7 +16,7 @@ It goes beyond a consensus sequence: it maps reads, calls low-frequency variants
 | ARTIC SARS-CoV-2 primers always downloaded. | Trimming is optional: `--primers FILE`, or `--artic-v3` for SARS-CoV-2. |
 | CliqueSNV can fail and still exit normally (it prints a stack trace, writes a placeholder haplotype with frequency 1.0 and records `Runtime error` only in its JSON), so a failed run looked like a one-haplotype result. | The JSON is read; any error means the placeholder is **not used**, the reason is printed and stored in `run_info.json`, and CliqueSNV runs with `-log`. |
 | Only haplotype FASTA could be explored. | **Site-level mode**: upload the iVar variants table (`.tsv`) to see per-site minor-allele frequencies, the frequency spectrum and a π estimate when linked haplotypes are not available. |
-| No tests. | 233 tests. |
+| No tests. | 252 tests. |
 
 ## Pipeline
 
@@ -146,6 +141,16 @@ python variant_groups.py --variants kemp/*.variants.tsv --metadata kemp_runs.tsv
 Variants (single-base changes and insertions/deletions) whose frequency varies by at least `--min-range` (default 30 points) are grouped by the correlation of their frequency profiles across samples. Complete linkage: every pair inside a group correlates at `--min-corr` (default 0.95) or more, so a chain of loosely related variants is not merged. Each group is a candidate haplotype. It prints the members with their gene and amino-acid change, the mean frequency of each group per sample, and writes `<out>_groups.tsv`, `<out>_profiles.tsv` and `<out>.png`. The grouping does not use the dates; they only set the display order.
 
 This is correlation across samples, not linkage seen on reads. It reaches variants thousands of bases apart, which read pairs cannot, but it needs samples in which the proportions differ, and two haplotypes whose frequencies happen to move together look like one group. A variant that is not called counts as 0, with one exception: a sample where the variant is listed at a depth below `--min-depth` (for example an amplicon that dropped out) is left out of the comparison for that variant, because the value there is unknown, not absent. Two variants are compared on the samples they share, and need at least `--min-overlap` of them (default 5). A position with no variant listed and poor coverage still counts as 0, because iVar tables do not say which. Use `linkage_check.py` to confirm groups with nearby sites on reads.
+
+### Replicate libraries as an error model
+
+```bash
+python replicate_check.py --runs rvtn_103001.tsv --dir rvtn --out rvtn_rep --merged-dir rvtn_merged
+```
+
+When each specimen was sequenced twice from the same RNA (separate library preparations), a real variant should be found in both replicates, while noise and library-preparation damage often are not. For every single-base variant called in one replicate (frequency >= 1%, depth >= 200 by default), the tool asks whether the other replicate also lists it, and tabulates the share that do by frequency bin (with 95% Wilson intervals), by type of change for low-frequency calls (G>T / C>A against other substitutions and insertions/deletions), and per specimen. `--merged-dir` writes, for every specimen, an iVar-style table with only the variants called in both replicates (frequency = their mean), which `track_variants.py`, `variant_groups.py` and the other tools read directly. The runs table needs one row per run with columns `run_accession`, `specimen` and `replicate` (names can be changed with `--run-column`, `--specimen-column`, `--replicate-column`).
+
+Limits: a variant missing from the other replicate counts as not reproduced even if that position was poorly covered there (iVar lists only variants); damage before library preparation reproduces in both libraries; reproduction is evidence of a real variant, not proof.
 
 The command line summary also works without the dashboard:
 

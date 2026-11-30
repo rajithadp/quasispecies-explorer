@@ -53,17 +53,34 @@ G>T and C>A are the usual signature of oxidative damage during library preparati
 
 *What does not depend on the dates:* `variant_groups.py` groups variants whose frequencies rise and fall together across the 20 samples. Six groups of two or more variants result. G1 (19 variants, including W64G, P330S and a nine-base deletion) is at 73–95% in three samples. G2 (D796H, the ΔH69/ΔV70 deletion, K1720N and a noncoding change at 29825) reaches 100%. G4 (I513T with G13936T) is at 88–99% in three samples. Y200H with T240I (G6) is at or below G4 in every sample, and F1710L with E22D (G5) is at or below G2 in nearly every sample (within a few points where it is not): sub-lineages nested inside lineages. G2 contains two G>T variants flagged as artifact-prone, at up to 100% and moving with an unflagged missense change; they are real, which is why the flag stays a warning and never a filter. A first version of the grouping missed D796H because positions with too few reads (87 and 26 reads in two samples) were counted as absent; they are now left out for that variant.
 
+**8. A third dataset with replicate libraries: nine daily swabs from one person, each sequenced twice.** To get a trustworthy time order and an empirical error model, I used the household cohort of Bendall, Lauring and colleagues (BioProject PRJNA1159790), individual 103001: nine specimens from 2022-01-06 to 2022-01-14 (dates from the authors' metadata), each prepared and sequenced twice (libraries A and B, ARTIC V5.3.2 amplicons), 18 runs through the same pipeline. `replicate_check.py` asks, for every single-base variant called in one library (frequency >= 1%, depth >= 50), whether the other library also lists it:
+
+| frequency of the call | calls | found in the other library |
+|---|---|---|
+| 1-2% | 10 | 5 (50%; 95% interval 24-76%) |
+| 2-5% | 20 | 15 (75%; 53-89%) |
+| 5-10% | 1 | 1 |
+| 10-20% | 7 | 7 (100%; 65-100%) |
+| 20-50% | 19 | 19 (100%; 83-100%) |
+| 50-100% | 1053 | 1053 (100%) |
+
+In this dataset, calls above about 10% reproduce in every case and calls below 5% reproduce in half to three quarters of cases; low-frequency insertions/deletions (73%) and other substitutions (69%) are in the same range, and the four G>T/C>A calls reproduce 2 of 4 (too few to say anything). Reproduction is evidence of a real variant, not proof: damage before library preparation reproduces in both libraries, and the two libraries share one RNA extract and one primer set.
+
+*What the time series shows.* After merging the libraries (variants found in both), `track_variants.py` lists four variants whose frequency changes by 79-83 points over the nine days: 12784 C>T (orf1ab N4173N), 21595 C>T (S V11V), 25936 C>T (ORF3a H182Y) and 28816 A>G (N Q181Q). They have the same profile: about 85% on day 0, 72% and 88% on days 1 and 2, 40-60% on days 3-5, 11-17% on day 6, 50% on day 7 and 94-95% on day 8. They are one haplotype whose share of the swab changes from day to day; both libraries agree on every day. The data cannot say whether this is within-host change, different parts of the airway being sampled, or a mixture of two infections.
+
+*Two bugs found by this dataset, both in the tool.* (1) A variant at 100% in every sample (11537 A>G, orf1ab I3758V; G on essentially every read in all 18 runs) first appeared as switching on and off. Cause: the replicate merge kept only variants with depth >= 200 in both libraries, several runs have fewer reads at that position (72-194), and a variant missing from the table counted as 0%. Rerunning with a minimum depth of 50 removed the problem; `replicate_check.py` uses one depth for the statistics and the merge, which is a limitation (a separate merge depth would be cleaner). (2) `track_variants.py` still treated a variant listed at too low depth as 0%, although `variant_groups.py` already treated it as unknown. It now draws such days as a grey cross, breaks the line there and leaves them out of the range. Both were found only because the raw alignments could be inspected at the position. 11537 is a fixed difference from the reference, not a trajectory.
+
 ## What was not done
 
 - No haplotypes from real reads. The graph is built from variant calls and read pairs, so it shows only the groups of nearby sites that single read pairs span.
 - The graph was built for one sample only; the lineage comparison and the variant groups are the steps done across samples.
-- The time series could not be used as a time series: the archive dates do not match the paper's timeline and the sample sites are unknown. Groups come from correlation across 20 samples, not from reads, and two lineages whose frequencies move together would be merged. A variant that is not listed counts as absent, which includes positions with poor coverage and no listed variant.
+- The time series could not be used as a time series: the archive dates do not match the paper's timeline and the sample sites are unknown. Groups come from correlation across 20 samples, not from reads, and two lineages whose frequencies move together would be merged. In the Kemp analysis a variant that is not listed counts as absent, which includes positions with poor coverage and no listed variant.
 - The two clusters have not been checked against a sequence database, and the extra changes at 5765–5766 on two orf1ab alt fragments have not been investigated.
-- No error model; the artifact reading rests on the substitution spectrum alone. Variants near iVar's 1% calling threshold are partly noise.
+- The error model comes from one person's nine specimens (two libraries each); it holds for this kit and depth range and has not been checked on other data. For the Kemp samples the artifact reading still rests on the substitution spectrum alone. Variants near iVar's 1% calling threshold are partly noise.
 - One study, one platform, three weeks of human samples from two places: the set tests the tool and cannot show a biological pattern.
 - Per-gene counts are counts of variants, not rates per available site, and not dN/dS.
 - iVar frequencies count reads; the linkage check counts fragments. They differ slightly.
 
 ## What this suggests for the tool
 
-An explicit error model for low-frequency calls (the artifact reading rests on the substitution spectrum alone); graphs for every sample and a way to compare them; and the same analysis on samples whose metadata can answer a biological question (a time series from one patient, or samples from different tissues or treatments), because this study's eight samples, two places and a few weeks cannot.
+Graphs for every sample and a way to compare them, with the time series inside the graph (one graph per person, one path per day); and the same analysis on samples whose metadata can answer a biological question (a time series from one patient, or samples from different tissues or treatments), because this study's eight samples, two places and a few weeks cannot.
