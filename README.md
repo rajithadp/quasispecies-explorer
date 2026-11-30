@@ -190,3 +190,12 @@ python -m pytest
 ## License
 
 MIT.
+
+## One graph for a time series (`build_series_graph.py`)
+
+For several samples from one person (a time series, or replicate-merged tables), one variation graph holds every position that is variable in any sample. Each allele segment stores its frequency in every sample (`FS` tag, in date order; `.` means the position was listed only at too low depth, i.e. unknown, not 0%), each sample has its own path, and changes whose frequencies move together are labelled (`gr`). Alleles are annotated by gene and amino-acid change with `--gff`. `--html` also writes a self-contained page with a day slider and a click panel for each allele.
+
+    python build_series_graph.py --variants rvtn_merged50/*.variants.tsv --metadata rvtn_specimens.tsv \
+        --id-column specimen --date-column date --ref MN908947.3.fasta --gff MN908947.3.gff3 --html --out series
+
+Limit: reads of 150-250 bases cannot link distant sites, so the graph shows which alleles move together over time, not which sit on one genome. A position that is not listed counts as the reference allele (iVar lists only variants).
